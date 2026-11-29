@@ -184,6 +184,53 @@ Release 压缩包内置前两项，仅作离线推理使用，未做任何修改
 └── .gitignore
 ```
 
+## 发布到 GitHub
+
+仓库 `Deternow/tingyida`（私有）。本地同步副本在 `repo/`，它的 `origin` 已指向该仓库，且**不保存 token**。
+
+### 1. 打开发包
+
+```bat
+python tools\build_release.py
+```
+
+产物：`dist\听译答-<version>.zip`（含 `听译答服务.exe` 与 Vosk/Argos 模型，约 278 MB）。脚本会顺带扫描包内是否混入密钥或本机路径。
+
+### 2. 同步源码并推送
+
+改完代码后，把 `extension/`、`server/`、`tools/`、`README.md` 同步到 `repo/`，再提交推送：
+
+```bat
+cd repo
+git add -A
+git commit -m "这次改了什么"
+git push
+```
+
+首次推送需要登录：用户名 `Deternow`，密码填 **Personal Access Token**（不是账号密码）。
+
+本机 git 拉不到证书吊销列表，若报 `schannel: CRYPT_E_NO_REVOCATION_CHECK` 或 `server closed abruptly`，加上这两个参数重试即可：
+
+```bat
+git -c http.sslBackend=schannel -c http.schannelCheckRevoke=false push
+```
+
+### 3. 把 zip 传进 Release
+
+网页方式最省事：仓库 → **Releases** → 选中版本 → **Edit** → 把 zip 拖进 Assets → **Update release**。
+
+命令行方式（需要 PAT）：
+
+```bat
+curl --ssl-no-revoke -X POST ^
+  -H "Authorization: Bearer <PAT>" ^
+  -H "Content-Type: application/zip" ^
+  --data-binary "@dist\听译答-2.5.6.zip" ^
+  "https://uploads.github.com/repos/Deternow/tingyida/releases/<RELEASE_ID>/assets?name=TingYiDa-2.5.6.zip"
+```
+
+`<RELEASE_ID>` 可从 `GET /repos/Deternow/tingyida/releases` 里查；同名资产要先删旧的，或换个 `name=`。
+
 ## 常见问题
 
 | 现象 | 检查方式 |
