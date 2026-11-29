@@ -33,9 +33,10 @@
       z-index: 2147483645;
       transition: right .18s ease, opacity .18s;
     }
-    .dock.hide { right: -80px; opacity: 0; pointer-events: none; }
+    .dock.hide { opacity: 0; pointer-events: none; }
 
     .fab {
+      cursor: grab;
       width: 52px;
       height: 52px;
       border: none;
@@ -50,6 +51,8 @@
       transition: background .15s ease, transform .15s ease;
     }
     .fab:hover { background: #0c447c; transform: scale(1.04); }
+    .dock.dragging .fab { cursor: grabbing; }
+    .dock.dragging { transition: none; }
 
     /* 绝对定位到大按钮上方：隐藏时不占布局、也不产生可悬停的区域，
        所以鼠标扫过按钮上方不会把按钮组“带”出来 */
@@ -322,7 +325,37 @@
     panel.classList.toggle('open', opened);
     dock.classList.toggle('hide', opened);
   }
-  fab.onclick = () => toggle();
+  // 大按钮：拖动移动位置；不移动的单击只切换小按钮，不打开完整面板
+  let dockDragMoved = false;
+  fab.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const r = dock.getBoundingClientRect();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const ox = r.left;
+    const oy = r.top;
+    dockDragMoved = false;
+    dock.classList.add('dragging');
+
+    const onMove = (ev) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!dockDragMoved && Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
+      dockDragMoved = true;
+      const p = clampDockPos(ox + dx, oy + dy);
+      applyDockPos(p.left, p.top);
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      dock.classList.remove('dragging');
+      if (dockDragMoved) saveDockPos();
+      else dock.classList.toggle('open');
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  });
   panel.querySelector('#tydMin').onclick = () => toggle(false);
   ans.querySelector('#tydAnsClose').onclick = () => ans.classList.remove('open');
 
@@ -334,6 +367,45 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toastEl.classList.remove('show'), Math.max(1200, ms));
   }
+
+  // ---------- 大按钮位置：可拖动并记住 ----------
+  const DOCK_POS_KEY = 'dockPos';
+
+  function applyDockPos(left, top) {
+    dock.style.left = left + 'px';
+    dock.style.top = top + 'px';
+    dock.style.right = 'auto';
+    dock.style.transform = 'none';
+  }
+
+  function clampDockPos(left, top) {
+    const w = dock.offsetWidth || 52;
+    const h = dock.offsetHeight || 52;
+    const maxL = Math.max(8, window.innerWidth - w - 8);
+    const maxT = Math.max(8, window.innerHeight - h - 8);
+    return {
+      left: Math.min(maxL, Math.max(8, Math.round(left))),
+      top: Math.min(maxT, Math.max(8, Math.round(top)))
+    };
+  }
+
+  function saveDockPos() {
+    const r = dock.getBoundingClientRect();
+    if (!r || !r.width) return;
+    try {
+      chrome.storage.local.set({ [DOCK_POS_KEY]: { left: Math.round(r.left), top: Math.round(r.top) } });
+    } catch (e) { /* ignore */ }
+  }
+
+  try {
+    chrome.storage.local.get([DOCK_POS_KEY], (d) => {
+      const p = d && d[DOCK_POS_KEY];
+      if (p && typeof p.left === 'number' && typeof p.top === 'number') {
+        const c = clampDockPos(p.left, p.top);
+        applyDockPos(c.left, c.top);
+      }
+    });
+  } catch (e) { /* ignore */ }
 
   // 展开/收起：只在鼠标进入大按钮时展开；离开大按钮或按钮组后延时收起，
   // 避免鼠标从大按钮移到小按钮的 8px 间隙里被判定为「已离开」而闪烁
